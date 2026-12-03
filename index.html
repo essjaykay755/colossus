@@ -1,6 +1,54 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a1319"><title>COLOSSUS — Inside the Sleeping Giant</title><style>
 *{box-sizing:border-box}html,body{margin:0;background:#080e13;color:#e7d7ad;width:100%;height:100%;overflow:hidden}body{display:grid;place-items:center}main{display:grid;place-items:center;position:relative;width:100%;height:100%}canvas{width:640px;height:360px;object-fit:contain;aspect-ratio:16/9;display:block;outline:none;image-rendering:pixelated;touch-action:none}#fault{position:absolute;max-width:450px;text-align:center;font:15px/1.5 monospace;white-space:pre-wrap;padding:20px}#touch{display:none;position:absolute;inset:auto 0 max(10px,env(safe-area-inset-bottom));padding:0 6px;justify-content:space-between;pointer-events:none}#touch div{display:flex;gap:4px;align-items:flex-end;flex-wrap:wrap}#touch div:last-child{justify-content:flex-end}#touch button{pointer-events:auto;background:#0f1c21cf;color:#ecd8a8;border:1px solid #678888;min-width:33px;height:34px;border-radius:3px;touch-action:none;font:bold 10px monospace;padding:3px} @media (pointer:coarse){#touch.enabled{display:flex}} @media(max-width:660px) and (orientation:portrait){#touch.enabled{bottom:16vh}#touch{flex-wrap:wrap;gap:5px}} </style></head><body><main><canvas id="game" width="640" height="360" aria-label="COLOSSUS, Inside the Sleeping Giant" tabindex="0"></canvas><div id="fault" role="alert" hidden></div><nav id="touch" aria-label="Touch controls"><div><button data-key="left">◀</button><button data-key="right">▶</button><button data-key="up">▲</button><button data-key="down">▼</button><button data-key="map">MAP</button></div><div><button data-key="energy">POWER</button><button data-key="gear">LOCK</button><button data-key="grapple">HOOK</button><button data-key="boost">BOOST</button><button data-key="repair">FIX</button><button data-key="attack">HIT</button><button data-key="jump">JUMP</button></div></nav></main>
 <script>window.addEventListener('error',e=>{const f=document.getElementById('fault'); if(f&&(!window.Colossus||!window.Colossus.started)){f.hidden=false;f.textContent=(e.message||'The game could not start.')+'\nA browser with WebGL 2 enabled is required.';}});</script>
+<!-- fallback.js -->
+<script>
+
+/* Compatibility path for browser builds with no working WebGL 2 context.
+   The native WebGL renderer remains the default. This uses the same art, physics,
+   resolution and hand-painted bitmap font, with simple additive dither lights. */
+window.makeColossusFallback=function(canvas,glyphSource){
+ let g=canvas.getContext('2d',{alpha:false});if(!g){const cp=canvas.cloneNode(false);canvas.replaceWith(cp);canvas=cp;g=canvas.getContext('2d',{alpha:false});}if(!g)throw Error('The browser does not provide a usable canvas renderer.');
+ const W=640,H=360;canvas.width=W;canvas.height=H;g.imageSmoothingEnabled=false;
+ const stats={vertices:0,drawCalls:0,lights:0,occluders:0,frameMs:0},I=Math.round,
+  clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),bits={},lightQueue=[],wallQueue=[];let style='',started=0,lit=true,ambient=1,clipBox=null;
+ for(const [k,s] of Object.entries(glyphSource))bits[k]=[...s.replace(/\s/g,'').toLowerCase()].map(v=>parseInt(v,32)||0);
+ function color(c){return Array.isArray(c)||ArrayBuffer.isView(c)?'rgba('+I((c[0]??0)*255)+','+I((c[1]??0)*255)+','+I((c[2]??0)*255)+','+(c[3]??1)+')':typeof c==='number'?'#'+(c>>>0).toString(16).padStart(6,'0'):c||'#fff'}
+ function fill(c){const q=color(c);if(style!==q){g.fillStyle=q;style=q;}}
+ function raw(x,y,w,h){const p=clipBox,x1=Math.max(x,p?.[0]??0),y1=Math.max(y,p?.[1]??0),x2=Math.min(x+w,p?.[2]??W),y2=Math.min(y+h,p?.[3]??H);if(x2>x1&&y2>y1){g.fillRect(x1,y1,x2-x1,y2-y1);stats.drawCalls++;stats.vertices+=6;}}
+ function rect(x,y,w,h,c){if(!Number.isFinite(x+y+w+h)||!w||!h)return;const a=I(Math.min(x,x+w)),b=I(Math.min(y,y+h));fill(c);raw(a,b,I(Math.max(x,x+w))-a,I(Math.max(y,y+h))-b);}
+ function poly(points,c){if(!points?.length)return;const ps=points.filter(q=>q&&Number.isFinite(q[0]+q[1])).map(([x,y])=>[I(x),I(y)]);if(ps.length<3)return;
+ const xs=ps.map(p=>p[0]),ys=ps.map(p=>p[1]);if(Math.max(...xs)<=0||Math.min(...xs)>=W)return;const min=Math.max(clipBox?.[1]??0,Math.min(...ys)),max=Math.min(clipBox?.[3]??H,Math.max(...ys));fill(c);
+ for(let y=min;y<max;y++){const spans=[],ray=y+.5;for(let i=0,j=ps.length-1;i<ps.length;j=i++){const a=ps[j],b=ps[i];if((a[1]>ray)!==(b[1]>ray))spans.push(a[0]+(ray-a[1])*(b[0]-a[0])/(b[1]-a[1]));}
+ spans.sort((a,b)=>a-b);for(let j=0;j+1<spans.length;j+=2){const x=Math.ceil(spans[j]-.5),end=Math.ceil(spans[j+1]-.5);raw(x,y,end-x,1);}
+ }}
+ function line(x,y,a,b,c,w=1){if(!Number.isFinite(x+y+a+b+w))return;x=I(x);y=I(y);a=I(a);b=I(b);w=Math.max(1,I(w));if(x===a||y===b){const dx=x===a?w:Math.abs(a-x)+1,dy=y===b?w:Math.abs(b-y)+1;rect(Math.min(x,a)-(x===a?w>>1:0),Math.min(y,b)-(y===b?w>>1:0),dx,dy,c);return}const dx=Math.abs(a-x),dy=-Math.abs(b-y),sx=x<a?1:-1,sy=y<b?1:-1;
+ if(w>1){const len=Math.hypot(a-x,b-y),u=(b-y)/len*w/2,v=(x-a)/len*w/2;poly([[x+u,y+v],[a+u,b+v],[a-u,b-v],[x-u,y-v]],c);return}
+ if(Math.max(dx,-dy)>2000)return;fill(c);let e=dx+dy;while(true){raw(x,y,1,1);if(x===a&&y===b)break;const f=e*2;if(f>=dy){e+=dy;x+=sx}if(f<=dx){e+=dx;y+=sy}}
+ }
+ function ellipse(x,y,a,b,c){if(!Number.isFinite(x+y+a+b))return;x=I(x);y=I(y);a=Math.max(1,I(a));b=Math.max(1,I(b));fill(c);
+ for(let i=Math.max(-b,-y);i<=Math.min(b,H-1-y);i++){const q=Math.floor(a*Math.sqrt(Math.max(0,1-(i/b)**2)));raw(x-q,y+i,2*q+1,1);}
+ }
+ function textWidth(s,n=1){return Math.max(0,...String(s).split('\n').map(r=>([...r].length*6-1)*n))}
+ function text(s,x,y,c='#fff',n=1,align='left'){if(typeof n==='string'){align=n;n=1}n=Math.max(1,I(n));fill(c);
+ for(const row of String(s).toUpperCase().split('\n')){const w=textWidth(row,n);let j=I(x-(align==='center'?w/2:align==='right'?w:0));for(const k of row){if(k!==' '){const q=bits[k]??bits['?'];for(let iy=0;iy<7;iy++){const z=q[iy]||0;for(let ix=0;ix<5;ix++)if(z&(16>>ix))raw(j+ix*n,I(y)+iy*n,n,n);}}j+=6*n}y+=n*8;}
+ }
+ function clip(x,y,w,h,f){const p=clipBox;clipBox=[Math.max(x,p?.[0]??0),Math.max(y,p?.[1]??0),Math.min(x+w,p?.[2]??W),Math.min(y+h,p?.[3]??H)];try{return f()}finally{clipBox=p;}}
+ const lightTexture=document.createElement('canvas');lightTexture.width=lightTexture.height=32;const lg=lightTexture.getContext('2d');const tinted=new Map(), b=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+ function halo(c){const k=color(c);if(tinted.has(k))return tinted.get(k);const h=document.createElement('canvas');h.width=h.height=32;const l=h.getContext('2d');l.fillStyle=k;
+ for(let y=0;y<32;y++)for(let x=0;x<32;x++){const d=((x-15.5)**2+(y-15.5)**2)/256;if(d>=1)continue;l.globalAlpha=clamp(Math.floor((1-d)**2*8+b[(x&3)+((y&3)<<2)]/16)/8,0,1);l.fillRect(x,y,1,1)}
+ if(tinted.size<72)tinted.set(k,h);return h;}
+ function light(x,y,r,c='#ffb96e',strength=.65){if(!lit||lightQueue.length>=16||!Number.isFinite(x+y+r+strength)||r<=0||x+r<0||x-r>W||y+r<0||y-r>H)return;lightQueue.push([I(x-r),I(y-r),I(r*2),c,strength,clipBox]);}
+ function compose(){if(!lit)return;lit=false;if(ambient<.99){g.globalAlpha=1-ambient;fill('#101b23');raw(0,0,W,H);g.globalAlpha=1;}
+  for(const [x,y,w,c,s,p] of lightQueue){g.save();if(p){g.beginPath();g.rect(p[0],p[1],p[2]-p[0],p[3]-p[1]);g.clip()}g.globalCompositeOperation='screen';g.globalAlpha=clamp(s*.28,0,.4);g.drawImage(halo(c),x,y,w,w);g.restore();}stats.lights=lightQueue.length;
+ }
+ function begin(c='#10131d'){started=performance.now();clipBox=null;lit=true;ambient=1;lightQueue.length=0;stats.vertices=stats.drawCalls=stats.lights=stats.occluders=0;fill(c);raw(0,0,W,H);}
+ function end(){compose();stats.frameMs=performance.now()-started;}
+ return {canvas,width:W,height:H,mode:'canvas2d',stats,begin,end,rect,line,poly,ellipse,text,textWidth,clip,light,occluder(){},ambient(v=1){if(typeof v==='number')ambient=clamp(v,0,1);},unlit:compose,lit(){}};
+};
+
+
+</script>
 <!-- renderer.js -->
 <script>
 /* COLOSSUS / 640x360 WebGL2 frame graph. Geometry → lit raster → overlay.
@@ -9,8 +57,25 @@
 (() => {
 const W=640,H=360,canvas=document.querySelector('#game');
 if(!canvas)throw Error('Missing #game canvas');
+const glyphSource={
+ 'A':'0ehhvhh','B':'uhhuhhu','C':'fgggggf','D':'uhhhhhu','E':'vgguggv','F':'vgguggg','G':'fgGnnhf',
+ 'H':'hhhvhhh','I':'e44444e','J':'72222ic','K':'hikoki h','L':'ggggggv','M':'hrllhhh','N':'hpljhhh',
+ 'O':'ehhhhhe','P':'uhhuggg','Q':'ehhhlie','R':'uhhukih','S':'fgg e11u','T':'v444444','U':'hhhh hhe',
+ 'V':'hhhhha4','W':'hhh lll a','X':'hha4ahh','Y':'hha4444','Z':'v1248gv',
+ '0':'ehjlphe','1':'4c4444e','2':'eh1248v','3':'u11411u','4':'26aiv22','5':'vggu11u','6':'egguhhe','7':'v124888',
+ '8':'ehhehhe','9':'ehhf11e',
+ '.':'00000cc',',':'0000064',':':'0440440',';':'0440464','!':'4444404','?':'eh12404',
+ '-':'000e000','_':'000000v','+':'004e400','=':'00e0e00','/':'112488g','\\':'gg84211',
+ '(':'2488842',')':'8422248','[':'e88888e',']':'e22222e','<':'1248421','>':'8421248',
+ '%':'pj248j3','&':'ca4alje','*':'0l4e4l0','#':'aavav aa','\'':'4400000','"':'aa00000',
+ '|':'4444444','@':'eltnmge','^':'4ah0000','~':'009m000',
+ '…':'000000l','–':'000v000','—':'000v000','’':'4400000','“':'aa00000','”':'aa00000',
+ '←':'048v840','→':'042v240','↑':'4ev4444','↓':'4444ve4','●':'0ehrhe0','◆':'04ev e40',
+ '•':'000e e00','✓':'0012l84','×':'0ha4ah0','⚙':'0aev ea0'
+};
+try {
 const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:false,premultipliedAlpha:false,powerPreference:'high-performance'});
-if(!gl)throw Error('COLOSSUS requires WebGL 2. Try a recent desktop browser with hardware acceleration.');
+if(!gl){window.R=window.makeColossusFallback(canvas,glyphSource);return;}
 canvas.width=W;canvas.height=H;
 const V= `#version 300 es
 layout(location=0)in vec2 a_xy;
@@ -116,22 +181,6 @@ gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl
 if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('COLOSSUS could not initialize its scene framebuffer.');
 gl.bindFramebuffer(gl.FRAMEBUFFER,null);
 /* Original 5x7 glyphs: each octal-like base32 digit is a 5-bit scanline. */
-const glyphSource={
- 'A':'0ehhvhh','B':'uhhuhhu','C':'fgggggf','D':'uhhhhhu','E':'vgguggv','F':'vgguggg','G':'fgGnnhf',
- 'H':'hhhvhhh','I':'e44444e','J':'72222ic','K':'hikoki h','L':'ggggggv','M':'hrllhhh','N':'hpljhhh',
- 'O':'ehhhhhe','P':'uhhuggg','Q':'ehhhlie','R':'uhhukih','S':'fgg e11u','T':'v444444','U':'hhhh hhe',
- 'V':'hhhhha4','W':'hhh lll a','X':'hha4ahh','Y':'hha4444','Z':'v1248gv',
- '0':'ehjlphe','1':'4c4444e','2':'eh1248v','3':'u11411u','4':'26aiv22','5':'vggu11u','6':'egguhhe','7':'v124888',
- '8':'ehhehhe','9':'ehhf11e',
- '.':'00000cc',',':'0000064',':':'0440440',';':'0440464','!':'4444404','?':'eh12404',
- '-':'000e000','_':'000000v','+':'004e400','=':'00e0e00','/':'112488g','\\':'gg84211',
- '(':'2488842',')':'8422248','[':'e88888e',']':'e22222e','<':'1248421','>':'8421248',
- '%':'pj248j3','&':'ca4alje','*':'0l4e4l0','#':'aavav aa','\'':'4400000','"':'aa00000',
- '|':'4444444','@':'eltnmge','^':'4ah0000','~':'009m000',
- '…':'000000l','–':'000v000','—':'000v000','’':'4400000','“':'aa00000','”':'aa00000',
- '←':'048v840','→':'042v240','↑':'4ev4444','↓':'4444ve4','●':'0ehrhe0','◆':'04ev e40',
- '•':'000e e00','✓':'0012l84','×':'0ha4ah0','⚙':'0aev ea0'
-};
 const glyph=new Map(),AW=128,AH=64,atlas=new Uint8Array(AW*AH);
 let gi=0;
 for(const [c,s] of Object.entries(glyphSource)){
@@ -294,7 +343,8 @@ function end(){
 }
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();canvas.dataset.renderer='context-lost';});
 canvas.addEventListener('webglcontextrestored',()=>location.reload());
-window.R={width:W,height:H,canvas,gl,stats,begin,end,rect,line,poly,ellipse,text,textWidth,light,occluder,clip,ambient:ambientSet,unlit(){batch=overlay;},lit(){batch=lit;}};
+window.R={width:W,height:H,canvas,gl,mode:'webgl2',stats,begin,end,rect,line,poly,ellipse,text,textWidth,light,occluder,clip,ambient:ambientSet,unlit(){batch=overlay;},lit(){batch=lit;}};
+ }catch(err){console.warn('COLOSSUS: using its pixel renderer fallback.',err.message);window.R=window.makeColossusFallback(canvas,glyphSource);}
 })();
 
 </script>
